@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+    <title>Formulário com Autocomplete</title>
+    <style>
+      body { font-family: system-ui, Arial, sans-serif; margin: 24px; }
+      .card { max-width: 800px; margin: 0 auto; padding: 20px; border: 1px solid #ddd; border-radius: 12px; }
+      h1 { margin: 0 0 16px 0; }
+      .grid { display: grid; grid-template-columns: repeat(12, 1fr); gap: 12px; }
+      .col-6 { grid-column: span 6; } .col-4 { grid-column: span 4; } .col-8 { grid-column: span 8; }
+      .col-12 { grid-column: span 12; }
+      label { font-weight: 600; display: block; margin-bottom: 6px; }
+      input, textarea, select, button {
+        width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 8px; box-sizing: border-box;
+      }
+      button { cursor: pointer; }
+      .row { margin-bottom: 12px; }
+      .hint { font-size: 12px; color: #666; }
+      .success { background: #e9f9ee; border: 1px solid #c3e6cb; color: #155724; padding: 10px; border-radius: 8px; }
+      .error { background: #fdecea; border: 1px solid #f5c6cb; color: #721c24; padding: 10px; border-radius: 8px; }
+      .muted { color: #666; font-size: 12px; }
+      .inline { display: flex; gap: 8px; align-items: center; }
+      .right { text-align: right; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Formulário (Autocomplete por CPF)</h1>
+      <p class="muted">Digite o CPF; os dados serão carregados automaticamente da aba <strong>Base</strong> da Planilha.</p>
+
+      <div class="grid">
+        <div class="col-8">
+          <label for="cpf">CPF</label>
+          <input id="cpf" name="cpf" list="cpf-list" placeholder="Somente números" maxlength="14" autocomplete="off" />
+          <datalist id="cpf-list"></datalist>
+          <div class="hint">Dica: comece a digitar; sugestões aparecem abaixo. Ao selecionar, os campos serão preenchidos.</div>
+        </div>
+        <div class="col-4 right">
+          <label>&nbsp;</label>
+          <button id="btnBuscar">Buscar</button>
+        </div>
+
+        <div class="col-6">
+          <label for="nome">Nome</label>
+          <input id="nome" name="nome" readonly />
+        </div>
+        <div class="col-3">
+          <label for="turma">Turma</label>
+          <input id="turma" name="turma" readonly />
+        </div>
+        <div class="col-3">
+          <label for="nascimento">Nascimento</label>
+          <input id="nascimento" name="nascimento" readonly />
+        </div>
+
+        <div class="col-6">
+          <label for="responsavel">Responsável</label>
+          <input id="responsavel" name="responsavel" readonly />
+        </div>
+        <div class="col-3">
+          <label for="telefone">Telefone</label>
+          <input id="telefone" name="telefone" readonly />
+        </div>
+        <div class="col-3">
+          <label for="endereco">Endereço</label>
+          <input id="endereco" name="endereco" readonly />
+        </div>
+
+        <div class="col-4">
+          <label for="motivo">Motivo</label>
+          <select id="motivo" name="motivo">
+            <option value="">Selecione...</option>
+            <option>Matrícula</option>
+            <option>Atualização Cadastral</option>
+            <option>Declaração</option>
+            <option>Outros</option>
+          </select>
+        </div>
+        <div class="col-8">
+          <label for="obs">Observações</label>
+          <textarea id="obs" name="obs" rows="3" placeholder="Escreva aqui..."></textarea>
+        </div>
+
+        <div class="col-12">
+          <button id="btnEnviar">Enviar</button>
+        </div>
+
+        <div class="col-12">
+          <div id="alerta"></div>
+        </div>
+      </div>
+    </div>
+
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const delay = (ms) => new Promise(r => setTimeout(r, ms));
+
+      function normalizaCPF(s) {
+        return (s || '').replace(/\D/g, '');
+      }
+
+      // Autocomplete de CPF enquanto digita (datalist)
+      let debounceTimer = null;
+      $('cpf').addEventListener('input', (e) => {
+        clearTimeout(debounceTimer);
+        const prefix = normalizaCPF(e.target.value);
+        if (prefix.length < 2) {
+          $('cpf-list').innerHTML = '';
+          return;
+        }
+        debounceTimer = setTimeout(() => {
+          google.script.run.withSuccessHandler((arr) => {
+            const dl = $('cpf-list');
+            dl.innerHTML = '';
+            (arr || []).forEach(cpf => {
+              const opt = document.createElement('option');
+              opt.value = cpf;
+              dl.appendChild(opt);
+            });
+          }).getSugestoesCPF(prefix);
+        }, 200);
+      });
+
+      // Buscar dados ao clicar ou ao sair do campo
+      $('btnBuscar').addEventListener('click', buscarAluno);
+      $('cpf').addEventListener('change', buscarAluno);
+
+      function preencherCampos(aluno) {
+        $('nome').value = aluno?.Nome || '';
+        $('turma').value = aluno?.Turma || '';
+        $('nascimento').value = aluno?.Nascimento || '';
+        $('responsavel').value = aluno?.Responsavel || '';
+        $('telefone').value = aluno?.Telefone || '';
+        $('endereco').value = aluno?.Endereco || '';
+      }
+
+      function alerta(tipo, msg) {
+        const el = $('alerta');
+        el.className = tipo === 'ok' ? 'success' : 'error';
+        el.textContent = msg;
+      }
+
+      function buscarAluno() {
+        const cpf = normalizaCPF($('cpf').value);
+        if (!cpf) {
+          alerta('erro', 'Digite um CPF.');
+          return;
+        }
+        alerta('ok', 'Buscando...');
+        google.script.run.withSuccessHandler((aluno) => {
+          if (!aluno) {
+            preencherCampos(null);
+            alerta('erro', 'CPF não encontrado na aba "Base".');
+          } else {
+            preencherCampos(aluno);
+            alerta('ok', 'Dados carregados.');
+          }
+        }).getAlunoByCPF(cpf);
+      }
+
+      // Enviar resposta
+      $('btnEnviar').addEventListener('click', () => {
+        const payload = {
+          cpf: $('cpf').value,
+          nome: $('nome').value,
+          turma: $('turma').value,
+          nascimento: $('nascimento').value,
+          responsavel: $('responsavel').value,
+          telefone: $('telefone').value,
+          endereco: $('endereco').value,
+          motivo: $('motivo').value,
+          obs: $('obs').value
+        };
+
+        if (!normalizaCPF(payload.cpf)) {
+          alerta('erro', 'Informe um CPF válido antes de enviar.');
+          return;
+        }
+
+        google.script.run.withSuccessHandler((ret) => {
+          if (ret?.ok) {
+            alerta('ok', ret.msg || 'Enviado com sucesso.');
+            // opcional: limpar campos editáveis
+            $('motivo').value = '';
+            $('obs').value = '';
+          } else {
+            alerta('erro', ret?.msg || 'Falha ao enviar.');
+          }
+        }).salvarResposta(payload);
+      });
+    </script>
+  </body>
+</html>
